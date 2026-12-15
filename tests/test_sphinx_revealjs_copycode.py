@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest import mock
+from urllib.error import URLError
 
 import pytest
 
@@ -97,3 +99,25 @@ def test_custom_copycode_version(app: SphinxTestApp) -> None:
     assert_file_exists(expected_copycode_directory / "copycode.js")
     assert_file_exists(expected_copycode_directory / "copycode.css")
     assert_file_exists(expected_copycode_directory / "copycode.esm.js")
+
+
+@pytest.mark.sphinx("html", testroot="single-plugin-copycode")
+def test_non_revealjs_builder_does_not_download_plugin(
+    make_app,
+    app_params,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        "sphinx_revealjs_copycode.get_plugin_dir", lambda: tmp_path
+    )
+    mock_urlopen = mock.MagicMock(side_effect=URLError("offline"))
+    monkeypatch.setattr("sphinx_revealjs_copycode.urlopen", mock_urlopen)
+
+    args, kwargs = app_params
+    app = make_app(*args, **kwargs)
+    app.build()
+
+    mock_urlopen.assert_not_called()
+    assert not (tmp_path / "copycode").exists()
+    assert not (app.outdir / "_static/revealjs/plugin/copycode").exists()
