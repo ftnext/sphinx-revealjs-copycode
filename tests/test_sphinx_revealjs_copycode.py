@@ -130,13 +130,13 @@ def test_cache_is_reused_in_a_fresh_build_offline(
     make_app, app_params, tmp_path: Path, copycode_download
 ) -> None:
     args, kwargs = app_params
-    first = make_app(*args, **kwargs, builddir=tmp_path / "first")
+    first = make_app(*args, **dict(kwargs, builddir=tmp_path / "first"))
     first.build()
     copycode_download.assert_called_once()
     copycode_download.reset_mock(side_effect=True)
     copycode_download.side_effect = URLError("offline")
 
-    second = make_app(*args, **kwargs, builddir=tmp_path / "second")
+    second = make_app(*args, **dict(kwargs, builddir=tmp_path / "second"))
     second.build()
 
     copycode_download.assert_not_called()
@@ -162,9 +162,11 @@ def test_cache_is_keyed_by_tag(
     for build, (tag, module) in enumerate(versions):
         app = make_app(
             *args,
-            **kwargs,
-            builddir=tmp_path / str(build),
-            confoverrides={"revealjs_copycode_tag": tag},
+            **dict(
+                kwargs,
+                builddir=tmp_path / str(build),
+                confoverrides={"revealjs_copycode_tag": tag},
+            ),
         )
         app.build()
         assets = app.outdir / "_static/revealjs/plugin/copycode"
@@ -205,13 +207,13 @@ def test_failed_cache_fill_is_retried(
         expected_error = SphinxError
 
     with pytest.raises(expected_error):
-        make_app(*args, **kwargs, builddir=tmp_path / "failed")
+        make_app(*args, **dict(kwargs, builddir=tmp_path / "failed"))
 
     assert not (copycode_cache / "v1.3.0").exists()
     assert not list(copycode_cache.glob("*"))
 
     copycode_download.side_effect = complete_download
-    app = make_app(*args, **kwargs, builddir=tmp_path / "retry")
+    app = make_app(*args, **dict(kwargs, builddir=tmp_path / "retry"))
     app.build()
 
     assert copycode_download.call_count == 2
