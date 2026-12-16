@@ -88,6 +88,13 @@ def tweak_builder_config(app: Sphinx, config: Config) -> None:
     config.revealjs_script_plugins = revealjs_script_plugins
 
 
+def prepare_copycode_plugin(app: Sphinx) -> None:
+    if app.builder.name != "revealjs":
+        return
+
+    download_copycode_plugin(app.config.revealjs_copycode_tag)
+
+
 def copy_copycode_assets(app: Sphinx, exc):
     if app.builder.name != "revealjs":
         return
@@ -111,9 +118,8 @@ def setup(app: Sphinx) -> ExtensionMetadata:
 
     app.add_config_value("revealjs_copycode_tag", "v1.3.0", "html")
 
-    download_copycode_plugin(app.config.revealjs_copycode_tag)
-
     app.connect("config-inited", tweak_builder_config)
+    app.connect("builder-inited", prepare_copycode_plugin)
     app.connect("build-finished", copy_copycode_assets)
 
     return metadata
