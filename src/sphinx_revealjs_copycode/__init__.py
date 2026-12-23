@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from sphinx.application import Sphinx
     from sphinx.config import Config
 
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 logger = logging.getLogger(__name__)
 
 
