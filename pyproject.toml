@@ -30,7 +30,7 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: HTML",
 ]
 dynamic = ["version"]
-dependencies = ["Sphinx>=7.3", "sphinx-revealjs>=2,<4"]
+dependencies = ["Sphinx>=7.3", "sphinx-revealjs>=2,<4", "filelock", "platformdirs"]
 
 [project.urls]
 Repository = "https://github.com/ftnext/sphinx-revealjs-copycode"

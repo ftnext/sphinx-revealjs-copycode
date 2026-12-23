@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+from filelock import FileLock
+from platformdirs import user_cache_path
+from sphinx.errors import SphinxError
 from sphinx.util import logging
 from sphinx.util.fileutil import copy_asset
 from sphinx.util.typing import ExtensionMetadata
@@ -20,57 +23,51 @@ __version__ = "0.4.4"
 logger = logging.getLogger(__name__)
 
 
-def get_plugin_dir() -> Path:
-    return Path(__file__).parent / "_static"
+def get_copycode_cache_dir(tag: str) -> Path:
+    if Path(tag).name != tag or tag in ("", ".", ".."):
+        raise SphinxError(f"Invalid Reveal.js CopyCode plugin tag: {tag!r}")
+    return user_cache_path("sphinx-revealjs-copycode") / "copycode" / tag
 
 
-def download_copycode_plugin(tag: str) -> None:
-    plugin_dir_path = get_plugin_dir()
-    copycode_path = plugin_dir_path / "copycode"
-    copycode_path.mkdir(parents=True, exist_ok=True)
+def has_copycode_assets(directory: Path) -> bool:
+    return all(
+        (directory / filename).is_file()
+        for filename in ("copycode.js", "copycode.css")
+    )
 
-    version_dir = copycode_path / tag
-    if version_dir.exists():
-        logger.info(
-            "✅ Reveal.js CopyCode plugin version %s is already installed",
-            tag,
-        )
-    else:
-        logger.info(
-            "Reveal.js CopyCode plugin version %s is not yet installed. "
-            "Need to install it",
-            tag,
-        )
-        url = (
-            "https://github.com/Martinomagnifico/reveal.js-copycode/"
-            f"archive/refs/tags/{tag}.zip"
-        )
-        with urlopen(url) as response:
-            bytes_stream = BytesIO(response.read())
-        with ZipFile(bytes_stream) as zf, TemporaryDirectory() as tmpdir:
-            version_number = tag.removeprefix("v")
-            copycode_files = [
+
+def download_copycode_plugin(tag: str, version_dir: Path) -> None:
+    logger.info("Downloading Reveal.js CopyCode plugin version %s", tag)
+    url = (
+        "https://github.com/Martinomagnifico/reveal.js-copycode/"
+        f"archive/refs/tags/{tag}.zip"
+    )
+    with urlopen(url) as response:
+        bytes_stream = BytesIO(response.read())
+
+    version_number = tag.removeprefix("v")
+    archive_dir = f"reveal.js-copycode-{version_number}/plugin/copycode"
+    version_dir.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        ZipFile(bytes_stream) as archive,
+        TemporaryDirectory(dir=version_dir.parent) as tmpdir,
+    ):
+        archive.extractall(
+            tmpdir,
+            (
                 member
-                for member in zf.namelist()
-                if member.startswith(
-                    f"reveal.js-copycode-{version_number}/plugin/copycode"
-                )
-            ]
-
-            tmpdir_path = Path(tmpdir)
-            zf.extractall(tmpdir_path, copycode_files)
-
-            version_dir.mkdir(exist_ok=True)
-            src_dir = (
-                tmpdir_path
-                / f"reveal.js-copycode-{version_number}/plugin/copycode"
+                for member in archive.namelist()
+                if member.startswith(f"{archive_dir}/")
+            ),
+        )
+        src_dir = Path(tmpdir) / archive_dir
+        if not has_copycode_assets(src_dir):
+            raise SphinxError(
+                f"Missing assets in Reveal.js CopyCode plugin version {tag}"
             )
-            for file in src_dir.iterdir():
-                shutil.move(file, version_dir)
+        src_dir.rename(version_dir)
 
-            logger.info(
-                "✅ Installed Reveal.js CopyCode plugin version %s", tag
-            )
+    logger.info("✅ Installed Reveal.js CopyCode plugin version %s", tag)
 
 
 def tweak_builder_config(app: Sphinx, config: Config) -> None:
@@ -92,7 +89,19 @@ def prepare_copycode_plugin(app: Sphinx) -> None:
     if app.builder.name != "revealjs":
         return
 
-    download_copycode_plugin(app.config.revealjs_copycode_tag)
+    tag = app.config.revealjs_copycode_tag
+    version_dir = get_copycode_cache_dir(tag)
+    if not has_copycode_assets(version_dir):
+        lock_path = version_dir.parent.parent / "locks" / f"{tag}.lock"
+        with FileLock(lock_path):
+            if not has_copycode_assets(version_dir):
+                if version_dir.is_dir() and not version_dir.is_symlink():
+                    shutil.rmtree(version_dir)
+                else:
+                    version_dir.unlink(missing_ok=True)
+                download_copycode_plugin(tag, version_dir)
+                return
+    logger.info("✅ Using cached Reveal.js CopyCode plugin version %s", tag)
 
 
 def copy_copycode_assets(app: Sphinx, exc):
@@ -103,7 +112,7 @@ def copy_copycode_assets(app: Sphinx, exc):
 
     tag = app.config.revealjs_copycode_tag
 
-    src_dir = get_plugin_dir() / "copycode" / tag
+    src_dir = get_copycode_cache_dir(tag)
 
     dest_dir = app.outdir / "_static" / "revealjs" / "plugin" / "copycode"
     dest_dir.mkdir(parents=True, exist_ok=True)
